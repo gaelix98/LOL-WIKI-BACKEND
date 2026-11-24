@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoL Knowledge Wiki</title>
+<style>
+:root{color-scheme:dark;font:16px/1.5 system-ui;background:#0c1927;color:#ebf3f5}body{max-width:75rem;margin:auto;padding:1rem}h1,h2,a{color:#e6c786}main{display:grid;grid-template-columns: minmax(16rem,1fr) 2fr;gap:2rem}input,select,button{font:inherit;padding:.45rem;max-width:100%}button{cursor:pointer}select,input{width:100%;box-sizing:border-box}iframe{background:white;width:100%;height:60vh;border:0}#answer{white-space:pre-wrap}li{margin:.4rem 0}@media(max-width:700px){main{display:block}}</style>
+<h1>LoL Knowledge Wiki</h1><p id="status">Loading local catalog…</p>
+<main><section><h2>Find evidence</h2><form id="search"><input aria-label="Search wiki" required maxlength="500" placeholder="Azir soldiers"><button>Search</button></form><ol id="hits"></ol>
+<h2>Browse pages</h2><select id="pages" aria-label="Wiki pages"></select></section>
+<section><h2>Wiki reader</h2><iframe id="reader" title="Wiki reader" sandbox="allow-same-origin"></iframe>
+<h2>Ask Gemini</h2><form id="chat"><input required maxlength="2000" aria-label="Question" placeholder="What changed for Azir in patch 26.23?"><button>Ask</button></form><p id="answer" role="status"></p><ul id="sources"></ul></section></main>
+<script>
+const $=id=>document.getElementById(id), url=p=>'/api/wiki/'+p.split('/').map(encodeURIComponent).join('/');
+async function api(path,options){const r=await fetch(path,options),data=await r.json();if(!r.ok)throw Error(data.detail||r.statusText);return data}
+function openPage(p){$('reader').src=url(p);$('pages').value=p}
+function links(id,rows){$(id).replaceChildren(...rows.map(([label,path])=>{let li=document.createElement('li'),a=document.createElement('a');a.href=url(path);a.textContent=label;a.onclick=e=>{e.preventDefault();openPage(path)};li.append(a);return li}))}
+async function init(){let s=await api('/api/status');$('status').textContent=`Data Dragon ${s.version||'not imported'} · `+Object.entries(s.counts).map(([k,v])=>`${v} ${k}`).join(' · ');let paths=await api('/api/wiki');$('pages').replaceChildren(...paths.map(p=>new Option(p,p)));if(paths.length)openPage(paths.includes('index.md')?'index.md':paths[0])}
+$('pages').onchange=e=>openPage(e.target.value);
+$('search').onsubmit=async e=>{e.preventDefault();try{let hits=await api('/api/search?q='+encodeURIComponent(e.target.querySelector('input').value));links('hits',hits.map(h=>[h.heading,h.path]));if(!hits.length)$('hits').textContent='No matches.'}catch(err){$('hits').textContent=err.message}};
+$('chat').onsubmit=async e=>{e.preventDefault();const form=e.target,b=form.querySelector('button');b.disabled=true;$('answer').textContent='Consulting local sources…';links('sources',[]);try{let a=await api('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:form.querySelector('input').value})});$('answer').textContent=a.answer;links('sources',a.sources.map(s=>[`[${s.number}] ${s.path}`,s.path]))}catch(err){$('answer').textContent=err.message}finally{b.disabled=false}};
+init().catch(e=>$('status').textContent=e.message);
+</script></html>

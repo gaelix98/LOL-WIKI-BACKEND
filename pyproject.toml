@@ -1,0 +1,33 @@
+[project]
+name = "lolwiki"
+version = "0.1.0"
+description = "LLM-maintained League of Legends knowledge wiki (raw sources -> DuckDB -> Markdown wiki -> agent)."
+
+requires-python = ">=3.13"
+dependencies = [
+    "beautifulsoup4>=4.13",
+    "duckdb>=1.4",
+    "fastapi>=0.115",
+    "uvicorn>=0.34",
+    "markdown-it-py>=3",
+    "google-genai>=1.50",
+    "pydantic-settings>=2.16.3",
+    "typer>=0.29.1",
+]
+
+[project.scripts]
+lolwiki = "lolwiki.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28",
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

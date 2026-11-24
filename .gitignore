@@ -1,0 +1,29 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.pytest_cache/
+
+# Virtual environments
+.venv
+
+# Secrets: keep only the example configuration in Git
+.env
+.env.*
+!.env.example
+
+# Generated data (re-creatable from the pipeline)
+raw/
+wiki/
+database/
+*.duckdb
+*.duckdb.wal
+
+# Local tooling caches
+.graphify/
+
+# graphify-axet
+.graphify/
