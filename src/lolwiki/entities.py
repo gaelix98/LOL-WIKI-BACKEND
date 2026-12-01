@@ -8,6 +8,8 @@ must never be conflated (see AGENTS.md):
   versions, computed deterministically from the catalog (facts, not interpretation).
 - ``patch_notes``: the entity's mentions in the game patch-note pages under
   ``wiki/knowledge/patches`` (LLM synthesis of official notes), grouped by game mode.
+- ``game_data``: ability values (CommunityDragon) that changed between imported client
+  patches (e.g. 16.22 → 16.23), champions only.
 
 New sources (e.g. ``lore`` with biography revisions) plug in as additional tracks
 built by a function registered in ``TRACK_BUILDERS``; entries use the same shape
@@ -22,9 +24,12 @@ from typing import Any
 
 import duckdb
 
-from lolwiki.catalog import page_path, versions_in_db
+from lolwiki.catalog import (DATA_MODES, current_version, ensure_readable, history_path, live_version,
+                             realm_info, versions_in_db)
 from lolwiki.config import Settings
+from lolwiki.game_data import enrich_facts, game_tables, game_track, media_for, spells_for
 from lolwiki.retrieval import patch_fragments
+from lolwiki.wiki_paths import entity_game_modes, entity_path, history_of
 
 KINDS = ("champions", "items", "runes", "summoner-spells")
 FIELD_SEPARATOR = " / "
@@ -77,12 +82,12 @@ def _entry(version: str, event: str, path: str | None = None, published_at: str 
 
 
 def ddragon_track(versions: list[str], present: dict[str, dict], locale: str, kind: str,
-                  entity_id: str) -> dict:
+                  entity_id: str, mode: str = "", history: str | None = None) -> dict:
     """`versions` newest first; `present` maps version → facts for versions containing the entity."""
     ordered = list(reversed(versions))
+    path = history or history_path(kind, entity_id, mode)
     entries, previous = [], None
     for index, version in enumerate(ordered):
-        path = page_path(version, locale, kind, entity_id)
         if version in present:
             current = flatten(present[version])
             if previous is None and index > 0:
@@ -116,34 +121,49 @@ def patch_notes_track(wiki_dir: Path, name: str) -> dict:
     return dict(source="patch_notes", coverage=covered, entries=list(by_patch.values())[::-1])
 
 
-TrackBuilder = Callable[[Settings, dict], dict]
+TrackBuilder = Callable[[Settings, dict], dict | None]  # None: track does not apply to this kind
 
 TRACK_BUILDERS: list[TrackBuilder] = [
-    lambda s, ctx: ddragon_track(ctx["versions"], ctx["present"], ctx["locale"], ctx["kind"], ctx["id"]),
+    lambda s, ctx: ddragon_track(ctx["versions"], ctx["present"], ctx["locale"], ctx["kind"], ctx["id"],
+                                 ctx.get("mode", ""), ctx.get("history")),
     lambda s, ctx: patch_notes_track(s.wiki_dir, ctx["name"]),
+    lambda s, ctx: game_track(s, ctx) if ctx["kind"] == "champions" else None,
 ]
 
 
-def entity_profile(s: Settings, kind: str, entity_id: str) -> dict:
-    if kind not in KINDS:
+def entity_profile(s: Settings, kind: str, entity_id: str, mode: str = "") -> dict:
+    if kind not in KINDS or mode not in DATA_MODES:
         raise EntityNotFound(f"{kind}/{entity_id}")
     if not s.database_path.exists():
         raise ValueError("Run lolwiki sync-catalog first.")
     locale = s.ddragon_locale
     with duckdb.connect(str(s.database_path), read_only=True) as db:
+        ensure_readable(db)
         versions = versions_in_db(db, locale)
-        rows = db.execute("SELECT version, name, facts FROM catalog WHERE locale=? AND kind=? AND id=?",
-                          [locale, kind, entity_id]).fetchall()
-    if not rows:
-        raise EntityNotFound(f"{kind}/{entity_id}")
-    present = {version: json.loads(facts) for version, _, facts in rows}
-    names = {version: name for version, name, _ in rows}
-    latest = next(v for v in versions if v in present)
-    context = dict(versions=versions, present=present, locale=locale, kind=kind, id=entity_id,
-                   name=names[latest])
+        realm = realm_info(db, s.ddragon_realm)
+        rows = db.execute("SELECT version, name, facts FROM catalog WHERE locale=? AND mode=? AND kind=? AND id=?",
+                          [locale, mode, kind, entity_id]).fetchall()
+        if not rows:
+            raise EntityNotFound(f"{kind}/{entity_id}")
+        present = {version: json.loads(facts) for version, _, facts in rows}
+        names = {version: name for version, name, _ in rows}
+        live = live_version(realm, kind, versions)
+        current = current_version(versions, present, live)
+        facts = present[current]
+        game_patch = None
+        if kind == "champions" and game_tables(db):
+            game_patch, payload = spells_for(db, entity_id, current)
+            facts = enrich_facts(facts, payload, game_patch)
+        media = media_for(db, s, mode, kind, entity_id, present[current], current)
+        path = entity_path(db, kind, entity_id, mode)
+        game_modes = entity_game_modes(db, kind, entity_id, mode)
+    context = dict(versions=versions, present=present, locale=locale, kind=kind, id=entity_id, mode=mode,
+                   name=names[current], history=history_of(path))
     return dict(
-        kind=kind, id=entity_id, name=names[latest], locale=locale,
-        current=dict(version=latest, latest_catalog=versions[0], path=page_path(latest, locale, kind, entity_id),
-                     facts=present[latest]),
-        history=[build(s, context) for build in TRACK_BUILDERS],
+        kind=kind, id=entity_id, name=names[current] or entity_id, locale=locale, mode=mode,
+        game_mode=DATA_MODES[mode], game_modes=game_modes,
+        current=dict(version=current, latest_catalog=versions[0], live_version=live,
+                     realm=s.ddragon_realm if realm else None, path=path,
+                     game_patch=game_patch, media=media, facts=facts),
+        history=[track for build in TRACK_BUILDERS if (track := build(s, context)) is not None],
     )

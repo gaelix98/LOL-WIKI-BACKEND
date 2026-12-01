@@ -1,4 +1,5 @@
 import json
+from urllib.error import HTTPError
 
 import pytest
 from fastapi.testclient import TestClient
@@ -34,6 +35,10 @@ def client(tmp_path, monkeypatch):
         if url.endswith("versions.json"):
             # Data Dragon feeds list ≥ 10 versions; only the newest 3 get imported.
             return json.dumps([*reversed(VERSIONS), *(f"0.{n}.1" for n in range(9, 0, -1))]).encode()
+        if url.endswith("realms/euw.json"):
+            return json.dumps({"v": "1.2.1", "n": {"champion": "1.2.1", "summoner": "1.2.1"}}).encode()
+        if "/mode/" in url:
+            raise HTTPError(url, 403, "Forbidden", None, None)
         version, stem = url.split("/cdn/")[1].split("/")[0], url.rsplit("/", 1)[1][:-5]
         spec = VERSIONS[version]
         docs = {
@@ -60,12 +65,15 @@ def test_champion_profile_has_current_state_and_both_tracks(client):
     profile = client.get("/api/entities/champions/Example").json()
     assert profile["name"] == "Example"
     assert profile["current"]["version"] == "1.2.1"
-    assert profile["current"]["path"] == "facts/1.2.1/en_US/champions/Example.md"
+    assert profile["current"]["live_version"] == "1.2.1" and profile["current"]["realm"] == "euw"
+    assert profile["current"]["path"] == "facts/champions/Example.md"
     assert profile["current"]["facts"]["W"]["Cooldown"] == [18, 16, 14]
 
-    data, notes = profile["history"]
+    data, notes, game = profile["history"]
+    assert game == {"source": "game_data", "coverage": [], "entries": []}
     assert data["source"] == "ddragon" and data["coverage"] == ["1.0.1", "1.1.1", "1.2.1"]
-    assert [(e["version"], e["event"]) for e in data["entries"]] == [("1.2.1", "changed")]
+    assert [(e["version"], e["event"], e["path"]) for e in data["entries"]] == [
+        ("1.2.1", "changed", "facts/champions/Example/patch-history.md")]
     assert data["entries"][0]["changes"] == [
         {"field": "W / Cooldown", "change": "changed", "before": [20, 18, 16], "after": [18, 16, 14]}]
 

@@ -28,8 +28,10 @@ def api(tmp_path, monkeypatch):
 
         def generate(self, *, contents, config, **kwargs):
             calls.append(dict(schema=config.response_schema.__name__, contents=json.loads(contents)))
-            if config.response_schema is agent.Plan:
-                reply = {"entity": "", "query": "attackrange"}
+            if config.response_schema is agent.Step:
+                read = bool(json.loads(contents)["records_read"])
+                reply = ({"action": "answer", "reason": "Enough."} if read else
+                         {"action": "read", "reason": "Stats.", "path": "facts/Example.md"})
             else:
                 reply = {"answer": "Attack range is 550 [1].", "citations": [1], "supported": True}
             return SimpleNamespace(text=json.dumps(reply))
@@ -57,11 +59,12 @@ def test_conversation_lifecycle(api):
     assert conversation["message_count"] == 2
     assert [m["role"] for m in turn["messages"]] == ["user", "assistant"]
     assert turn["messages"][1]["sources"] == [{"number": 1, "path": "facts/Example.md"}]
-    assert calls[0]["contents"] == "What is   Example's range?"  # no history on the first turn
+    assert calls[0]["contents"]["question"] == "What is   Example's range?"
+    assert "conversation" not in calls[0]["contents"]  # no history on the first turn
 
     follow = client.post(f"/api/conversations/{conversation['id']}/messages", json={"question": "And its cost?"})
     assert follow.status_code == 201
-    plan_input = calls[2]["contents"]
+    plan_input = calls[3]["contents"]  # read, answer decision and answer per turn
     assert plan_input["question"] == "And its cost?"
     assert [m["role"] for m in plan_input["conversation"]] == ["user", "assistant"]
     assert plan_input["conversation"][1]["content"] == "Attack range is 550."  # old citations stripped

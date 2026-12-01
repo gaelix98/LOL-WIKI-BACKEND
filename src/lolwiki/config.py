@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     ddragon_locale: str = "en_US"
     ddragon_realm: str = "euw"
 
+    # --- CommunityDragon (client data extracted per patch; community project) ---
+    cdragon_base_url: str = "https://raw.communitydragon.org"
+
     # --- LLM (Google Gemini) ---
     gemini_api_key: SecretStr | None = None
     llm_model: str = "gemini-3.1-flash-lite"

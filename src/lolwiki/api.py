@@ -9,10 +9,11 @@ from markdown_it import MarkdownIt
 from pydantic import BaseModel, Field
 
 from lolwiki.agent import ask
-from lolwiki.catalog import status
+from lolwiki.catalog import live_ids, status
 from lolwiki.config import get_settings
 from lolwiki.conversations import ConversationNotFound, ConversationStore, close_stores, get_store
 from lolwiki.entities import EntityNotFound, entity_profile
+from lolwiki.modes import mode_tree
 from lolwiki.retrieval import pages, search
 
 
@@ -100,9 +101,16 @@ class HistoryTrack(BaseModel):
 
 
 class EntityState(BaseModel):
-    version: str = Field(description="Latest Data Dragon version containing the entity.")
+    version: str = Field(description="Data Dragon version of these facts: the live one when the entity exists in it.")
     latest_catalog: str = Field(description="Latest imported Data Dragon version overall.")
+    live_version: str | None = Field(None, description="Data Dragon version live on the configured realm "
+                                     "(falls back to the latest import when that version is not imported).")
+    realm: str | None = Field(None, description="Realm whose realms/<realm>.json defined live_version.")
     path: str
+    game_patch: str | None = Field(None, description="CommunityDragon patch whose game data filled the ability "
+                                   "values (champions; tooltips keep {{ name }} for values it lacks).")
+    media: dict[str, Any] = Field(default_factory=dict, description="Image URLs: client art from CommunityDragon "
+                                  "when imported (`source`), Data Dragon otherwise.")
     facts: dict[str, Any]
 
 
@@ -111,8 +119,27 @@ class Entity(BaseModel):
     id: str
     name: str
     locale: str
+    mode: str = Field("", description='Data mode: "" (base data files) or "classic" (League Classic files).')
+    game_mode: str = Field("Standard", description="Display name of the data mode.")
+    game_modes: list[str] = Field(default_factory=list, description="Game modes listing this exact entry "
+                                  "(summoners-rift, aram, arena, league-classic); mode-specific variants of "
+                                  "the same item replace the generic one there.")
     current: EntityState
     history: list[HistoryTrack]
+
+
+class ModeEntity(BaseModel):
+    id: str
+    name: str
+    mode: str
+    path: str
+
+
+class GameModeTree(BaseModel):
+    id: str
+    name: str
+    map_id: str
+    groups: dict[str, list[ModeEntity]] = Field(description="champions, items, runes, summoner-spells.")
 
 
 def conversation_store() -> ConversationStore:
@@ -139,11 +166,18 @@ def wiki():
 
 
 @app.get("/api/champions")
-def champions():
-    s = get_settings()
-    version = status(s)["version"]
-    return sorted(p.stem for p in (s.wiki_dir / "facts" / str(version) /
-                  s.ddragon_locale / "champions").glob("*.md"))
+def champions(mode: Literal["", "classic"] = ""):
+    """Champion IDs in the live Data Dragon version; each has a page at facts/champions/<id>.md."""
+    return live_ids(get_settings(), "champions", mode)
+
+
+@app.get("/api/modes", response_model=list[GameModeTree])
+def modes():
+    """Navigation tree: game mode → champions / items / runes / summoner spells (plus unassigned items)."""
+    try:
+        return mode_tree(get_settings())
+    except ValueError as exc:
+        raise HTTPException(503, str(exc)) from None
 
 
 @app.get("/api/wiki/{page:path}", response_class=HTMLResponse)
@@ -162,10 +196,10 @@ def find(q: str = Query(min_length=1, max_length=500)):
 
 @app.get("/api/entities/{kind}/{entity_id}", response_model=Entity,
          responses={404: {"description": "Entity not found"}})
-def entity(kind: EntityKind, entity_id: str):
+def entity(kind: EntityKind, entity_id: str, mode: Literal["", "classic"] = ""):
     """Current facts of a champion/item/rune/summoner spell and its history per source."""
     try:
-        return entity_profile(get_settings(), kind, entity_id)
+        return entity_profile(get_settings(), kind, entity_id, mode)
     except EntityNotFound:
         raise HTTPException(404, "Entity not found.") from None
     except ValueError as exc:

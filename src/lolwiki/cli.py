@@ -2,6 +2,7 @@
 
 import typer
 import json
+import re
 from urllib.request import urlopen
 from typing import Literal
 
@@ -81,16 +82,32 @@ def refresh(index: Literal["versions", "notes"]) -> None:
 
 
 @app.command()
-def sync_patches(limit: int = typer.Option(1, min=1, max=10)) -> None:
-    """Refresh both Riot indexes and compile the newest N notes using Gemini."""
+def sync_patches(limit: int = typer.Option(1, min=1, max=10),
+                 since: str | None = typer.Option(None, help="Compile every patch article published on/after "
+                                                  "this date (YYYY-MM-DD), e.g. 2026-01-01.")) -> None:
+    """Refresh both Riot indexes and compile the newest N notes (or all since a date) using Gemini."""
     from lolwiki.config import PROJECT_ROOT
+    from lolwiki.ingestion.patch_notes import ARCHIVE, ArchiveCards, season_notes
     from lolwiki.patch_compiler import compile_note
 
     refresh("versions")
     refresh("notes")
     notes = json.loads((PROJECT_ROOT / "indexes" / "notes.json").read_text(encoding="utf-8"))
+    if since:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", since):
+            raise typer.BadParameter("Use YYYY-MM-DD.")
+        parser = ArchiveCards()
+        with urlopen(ARCHIVE, timeout=20) as response:
+            parser.feed(response.read().decode("utf-8"))
+        parser.close()
+        notes = season_notes(parser.cards, since, _article_html)
+        path = PROJECT_ROOT / "indexes" / "season-notes.json"
+        path.write_text(json.dumps(notes, indent=2) + "\n", encoding="utf-8")
+        typer.echo(f"{len(notes)} patch articles since {since}: {', '.join(n['patch'] for n in notes)}")
+    else:
+        notes = notes[:limit]
     failed = []
-    for note in notes[:limit]:
+    for note in notes:
         with urlopen(note["url"], timeout=30) as response:
             html = response.read()
         try:
@@ -105,12 +122,60 @@ def sync_patches(limit: int = typer.Option(1, min=1, max=10)) -> None:
         raise typer.Exit(1)
 
 
+def _article_html(url: str) -> str | None:
+    """Article HTML, or None when Riot has no article at that address."""
+    from urllib.error import HTTPError
+    from urllib.request import Request
+    try:
+        with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as response:
+            return response.read().decode("utf-8")
+    except HTTPError as exc:
+        if exc.code in (403, 404):
+            return None
+        raise
+
+
 @app.command()
-def sync_catalog(limit: int = typer.Option(1, min=1, max=10)) -> None:
-    """Import the newest N Data Dragon versions and generate historical pages."""
+def sync_catalog(limit: int = typer.Option(1, min=1, max=10),
+                 season: bool = typer.Option(False, help="Import every Data Dragon version of the current season "
+                                             "(e.g. all 16.x for 2026) instead of the newest N.")) -> None:
+    """Import the newest N Data Dragon versions, the realm file and live game data, then build pages."""
     from lolwiki.catalog import sync_versions, build_facts
+    from lolwiki.game_data import sync_game_data
     s = get_settings()
-    typer.echo(f"Data Dragon {', '.join(sync_versions(s, limit))}: {build_facts(s)} pages.")
+    versions = sync_versions(s, limit, season=season)
+    try:
+        patches = sync_game_data(s)
+        typer.echo(f"CommunityDragon game data: {', '.join(patches)}.")
+    except OSError as exc:
+        typer.echo(f"CommunityDragon unavailable ({exc}); ability values keep Data Dragon placeholders.", err=True)
+    typer.echo(f"Data Dragon {', '.join(versions)}: {build_facts(s)} pages.")
+
+
+@app.command()
+def sync_game_data(limit: int = typer.Option(1, min=1, max=10)) -> None:
+    """Import CommunityDragon game data (ability values, client art) for the newest N live-or-older patches."""
+    from lolwiki.catalog import build_facts
+    from lolwiki.game_data import sync_game_data as sync
+    s = get_settings()
+    typer.echo(f"CommunityDragon game data: {', '.join(sync(s, limit))}; {build_facts(s)} pages.")
+
+
+@app.command()
+def sync_realm() -> None:
+    """Refresh which Data Dragon version is live on the configured realm and rebuild the pages."""
+    from lolwiki.catalog import build_facts, sync_realm as refresh_realm
+    s = get_settings()
+    realm = refresh_realm(s)
+    typer.echo(f"Realm {realm['realm']}: Data Dragon {realm['v']}; {build_facts(s)} pages.")
+
+
+@app.command()
+def rebuild_catalog() -> None:
+    """Re-derive facts of all imported versions from raw/ snapshots (offline), then rebuild pages."""
+    from lolwiki.catalog import build_facts, reimport
+    s = get_settings()
+    typer.echo(f"Data Dragon {', '.join(reimport(s))}: {build_facts(s)} pages.")
 
 
 @app.command()
