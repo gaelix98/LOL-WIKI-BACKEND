@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     # --- CommunityDragon (client data extracted per patch; community project) ---
     cdragon_base_url: str = "https://raw.communitydragon.org"
 
+    # --- Lore (Riot Universe API; wiki sites are listed in lolwiki.ingestion.lore) ---
+    universe_base_url: str = "https://universe-meeps.leagueoflegends.com/v1"
+    lore_locale: str = "en_us"
+
     # --- LLM (Google Gemini) ---
     gemini_api_key: SecretStr | None = None
     llm_model: str = "gemini-3.1-flash-lite"

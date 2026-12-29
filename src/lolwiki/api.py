@@ -33,6 +33,7 @@ class Question(BaseModel):
 class Source(BaseModel):
     number: int
     path: str
+    section: str | None = None
 
 
 class Message(BaseModel):
@@ -87,7 +88,7 @@ class NoteGroup(BaseModel):
 
 class HistoryEntry(BaseModel):
     version: str = Field(description="Data Dragon version or game patch, depending on the track source.")
-    event: Literal["introduced", "changed", "removed", "mentioned"]
+    event: Literal["introduced", "changed", "removed", "mentioned", "current", "superseded"]
     path: str | None = Field(None, description="Wiki page backing this entry.")
     published_at: datetime | None = None
     changes: list[FieldChange] = []
@@ -95,7 +96,8 @@ class HistoryEntry(BaseModel):
 
 
 class HistoryTrack(BaseModel):
-    source: str = Field(description='"ddragon" (computed data diffs), "patch_notes"; more sources (e.g. lore) may be added.')
+    source: str = Field(description='"ddragon" (computed data diffs), "patch_notes", "game_data", "lore" (documents '
+                        'with canon status; events "current" / "superseded").')
     coverage: list[str] = Field(description="Versions or patches that were checked, oldest first.")
     entries: list[HistoryEntry] = Field(description="Newest first.")
 

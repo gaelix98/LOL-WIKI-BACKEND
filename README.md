@@ -69,6 +69,7 @@ e dettagli grezzi delle eccezioni non vengono registrati da queste tracce.
 | 4 | Ricerca BM25 per sezione nella wiki locale | `lolwiki search "Azir soldiers"` | pronta |
 | 5 | Assistente Gemini read-only con citazioni | `lolwiki ask "What is Azir's base attack range?"` | pronta |
 | 6 | FastAPI + UI inglese, ricerca, lettore, chat | `lolwiki serve` | pronta |
+| 7 | Lore di Runeterra, League e universi delle skin, con stato canon/retcon | `lolwiki sync-lore`, `lolwiki compile-lore` | pronta |
 
 L'import conserva i quattro JSON ufficiali per versione e lingua, registrando hash e URL in `sources`,
 e il file realm (`realms/euw.json`, regione configurabile con `DDRAGON_REALM`) che indica la versione
@@ -91,6 +92,10 @@ wiki/facts/champions/Udyr.md                  dati live (Panoramica)
 wiki/facts/champions/Udyr/patch-history.md    differenze Data Dragon, valori abilità per patch, link alle patch
 wiki/facts/classic/champions/Jade_Udyr.md     dati League Classic (file Data Dragon della modalità)
 wiki/knowledge/patches/<patch>.md             note delle patch (sintesi Gemini)
+wiki/facts/lore/index.md                      lore: campioni, regioni, razze, storie, universi delle skin, articoli wiki
+wiki/facts/lore/champions/ahri.md             biografia Riot con stato canon, fonte e revisione
+wiki/facts/lore/legacy/...                    versioni sostituite (retconned)
+wiki/knowledge/lore/...                       riassunti Gemini degli stessi documenti
 ```
 
 La pagina di un campione segue l'impaginazione della League of Legends Wiki (infobox, statistiche base,
@@ -145,6 +150,36 @@ I comandi sostituiscono `indexes/versions.json` e `indexes/notes.json`: non sono
 Il codice conserva l'HTML Riot in `raw/patches/`, registra URL, patch, data di acquisizione e SHA-256 in DuckDB e passa solo il testo dell'articolo a Gemini. Il [prompt e lo schema](src/lolwiki/patch_compiler.py) chiedono modifiche concrete, ambito, motivazioni esplicite e brevi estratti. Il compilatore verifica che gli estratti esistano nella fonte: questo controllo non garantisce la correttezza di ogni interpretazione.
 
 La pagina generata è `wiki/knowledge/patches/<patch>.md`; la vecchia pagina dimostrativa su Azir resta separata. Python inventaria paragrafi e punti elenco nell'ordine dell'articolo, sotto le rispettive intestazioni. Le righe prima/dopo (`⇒`) conservano i valori Riot; Gemini elabora le altre voci a gruppi. La pagina viene pubblicata solo dopo aver validato tutti gli ID e gli estratti. Non viene applicato OCR alle immagini. DuckDB conserva i gruppi validati per riutilizzarli, anche dopo un'interruzione. Una nuova compilazione richiede una chiave Gemini valida e può consumare quota. I test usano un generatore simulato.
+
+### Lore e stato di canonicità
+
+```powershell
+uv run lolwiki sync-lore                # scarica gli snapshot (rete) e ricostruisce database e pagine
+uv run lolwiki sync-lore --source wiki  # solo una fonte: universe | cdragon | wiki
+uv run lolwiki build-lore               # ricostruisce documenti e pagine dagli snapshot, offline
+uv run lolwiki compile-lore --limit 10  # riassunti Gemini in wiki/knowledge/lore (richiede la chiave)
+```
+
+Fonti: API Riot Universe (biografie, storie, regioni, razze, fumetti), CommunityDragon (universi e skinline delle
+skin), wiki ufficiale di LoL e wiki Fandom (lore legacy, universi alternativi, incoerenze; testo CC BY-SA con
+attribuzione e link alla revisione). Gli snapshot stanno in `raw/lore/` e non si sovrascrivono mai.
+
+Ogni pagina in `wiki/facts/lore/` dichiara `Canon status`, assegnato dal codice in base alla fonte (mai da Gemini):
+
+| Stato | Significato |
+|---|---|
+| `canon` | pubblicazione Riot corrente (o articolo wiki senza marcatori), valida alla data di revisione indicata |
+| `multiverse` | universo alternativo: universi delle skin e articoli wiki "Alternate Universe"; le skinline senza universo sono nel multiverso generico |
+| `retconned` | era canon e non lo è più (categorie wiki Old lore, o vecchia revisione di un documento ripubblicato) |
+| `non-canon` | solo se la fonte lo dichiara esplicitamente |
+
+**Vale sempre la versione più recente.** Se Riot pubblica una nuova versione dello stesso documento (es. la biografia
+di un campione), la nuova diventa canon e la precedente `retconned`, conservata in `facts/lore/legacy/` e collegata
+dalla pagina attuale. Fonti diverse non si retconnano tra loro. La chat riporta sempre lo stato e non presenta mai lore
+retconnata, multiverso o non canon come canon attuale. `compile-lore` produce `wiki/knowledge/lore/` con frasi
+verificate contro il testo sorgente (stesso schema di `sync-patches`); lo stato viene ereditato, non deciso da Gemini.
+Il profilo dei campioni mostra la traccia `lore`. Il rilevamento dei retcon dipende dalle categorie delle wiki: ciò che
+non è tracciato non viene dichiarato retconnato. Il testo Riot resta in locale, per uso personale.
 
 ## Convenzioni
 

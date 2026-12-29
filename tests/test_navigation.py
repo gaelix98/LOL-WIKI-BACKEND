@@ -138,7 +138,10 @@ def test_agent_follows_links_and_reads_page_context(settings, wiki, monkeypatch,
 
     result = agent.ask(settings, "Quando è uscita la skin T1 di Galio?")
 
-    assert result["sources"] == [dict(number=2, path=patch), dict(number=3, path=patch)]
+    assert result["sources"] == [
+        dict(number=2, path=patch, section="Upcoming Skins & Chromas / T1 Galio"),
+        dict(number=3, path=patch, section="Patch Highlights"),
+    ]
     steps = gemini.steps()
     search_pages = [p["path"] for p in steps[1]["trail"][0]["observation"]["pages"]]
     assert patch in search_pages
@@ -173,7 +176,9 @@ def test_agent_keeps_navigating_when_the_answer_check_fails(settings, wiki, monk
         {"answer": "15 luglio 2026 [2].", "citations": [2], "supported": True},
     ])
 
-    assert agent.ask(settings, "Quando escono le skin T1?")["sources"] == [dict(number=2, path=patch)]
+    assert agent.ask(settings, "Quando escono le skin T1?")["sources"] == [
+        dict(number=2, path=patch, section="Patch Highlights")
+    ]
     verdict = gemini.steps()[2]["trail"][-1]
     assert verdict["action"] == "answer" and verdict["observation"]["missing"] == "The release date is missing."
     assert [e["supported"] for e in events(caplog) if e["event"] == "answer.evaluated"] == [False, True]
@@ -204,7 +209,9 @@ def test_agent_refusals_tool_errors_and_budget(settings, wiki, monkeypatch, capl
     monkeypatch.setattr(agent, "MAX_STEPS", 3)
     gemini = FakeGemini(monkeypatch, [read, {"action": "search", "reason": "More.", "query": "Galio"},
                                       {"answer": "T1 Galio [1].", "citations": [1], "supported": True}])
-    assert agent.ask(settings, "Skin di Galio?")["sources"] == [dict(number=1, path="facts/champions/Galio.md")]
+    assert agent.ask(settings, "Skin di Galio?")["sources"] == [
+        dict(number=1, path="facts/champions/Galio.md", section="Skins")
+    ]
     assert [schema for schema, _ in gemini.calls] == ["Step", "Step", "Answer"]
 
 
@@ -246,7 +253,10 @@ def test_answer_before_reading_sends_the_agent_back_to_read(settings, wiki, monk
 
     result = agent.ask(settings, "quando sono uscite le skin dei t1?")
 
-    assert result["sources"] == [dict(number=2, path=patch), dict(number=1, path=patch)]  # inline citation order
+    assert result["sources"] == [
+        dict(number=2, path=patch, section="Patch Highlights"),
+        dict(number=1, path=patch, section="Upcoming Skins & Chromas / T1 Galio"),
+    ]  # inline citation order
     assert gemini.steps()[2]["trail"][-1]["observation"]["verdict"] == agent.NOTHING_READ
     log = events(caplog)
     assert next(e for e in log if e["event"] == "answer.rejected")["reason"] == "nothing_read"
@@ -282,3 +292,23 @@ def test_first_read_of_a_page_lists_its_other_sections(settings, wiki, monkeypat
     first, second = (t["observation"] for t in gemini.steps()[2]["trail"])
     assert "Patch 26.14 Notes / Patch Highlights" in [s["heading"] for s in first["other_sections"]]
     assert "other_sections" not in second
+
+
+def test_agent_retries_when_inline_citations_are_omitted(settings, wiki, monkeypatch):
+    patch = "knowledge/patches/26.14.md"
+    galio, highlights = section_id(wiki, patch, "T1 Galio"), section_id(wiki, patch, "Patch Highlights")
+    gemini = FakeGemini(monkeypatch, [
+        {"action": "read", "reason": "Skin and date.", "path": patch, "sections": [galio, highlights]},
+        {"action": "answer", "reason": "Read."},
+        {"answer": "T1 Galio esce il 15 luglio 2026.", "citations": [1, 2], "supported": True},
+        {"answer": "La skin T1 Galio [1] esce il 15 luglio 2026 [2].", "citations": [1, 2], "supported": True},
+    ])
+
+    result = agent.ask(settings, "Quando esce T1 Galio?")
+
+    assert result["answer"] == "La skin T1 Galio [1] esce il 15 luglio 2026 [2]."
+    assert result["sources"] == [
+        dict(number=1, path=patch, section="Upcoming Skins & Chromas / T1 Galio"),
+        dict(number=2, path=patch, section="Patch Highlights"),
+    ]
+    assert "citation_feedback" in gemini.calls[-1][1]

@@ -10,8 +10,10 @@ must never be conflated (see AGENTS.md):
   ``wiki/knowledge/patches`` (LLM synthesis of official notes), grouped by game mode.
 - ``game_data``: ability values (CommunityDragon) that changed between imported client
   patches (e.g. 16.22 → 16.23), champions only.
+- ``lore``: the champion's lore documents (biography, stories, skinlines) with their canon
+  status and earlier revisions, from ``lolwiki.lore`` (champions only, after ``build-lore``).
 
-New sources (e.g. ``lore`` with biography revisions) plug in as additional tracks
+New sources plug in as additional tracks
 built by a function registered in ``TRACK_BUILDERS``; entries use the same shape
 (``changes`` for field diffs, ``notes`` for text grouped by section).
 """
@@ -28,6 +30,7 @@ from lolwiki.catalog import (DATA_MODES, current_version, ensure_readable, histo
                              realm_info, versions_in_db)
 from lolwiki.config import Settings
 from lolwiki.game_data import enrich_facts, game_tables, game_track, media_for, spells_for
+from lolwiki.lore import lore_track
 from lolwiki.retrieval import patch_fragments
 from lolwiki.wiki_paths import entity_game_modes, entity_path, history_of
 
@@ -128,6 +131,7 @@ TRACK_BUILDERS: list[TrackBuilder] = [
                                  ctx.get("mode", ""), ctx.get("history")),
     lambda s, ctx: patch_notes_track(s.wiki_dir, ctx["name"]),
     lambda s, ctx: game_track(s, ctx) if ctx["kind"] == "champions" else None,
+    lore_track,
 ]
 
 

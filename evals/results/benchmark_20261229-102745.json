@@ -1,0 +1,70 @@
+{
+  "timestamp": "20261229-102745",
+  "model": "gemini-3.5-flash-lite",
+  "kpis": {
+    "total_cases": 1,
+    "total_turns": 1,
+    "pass_cases": 1,
+    "warn_cases": 0,
+    "fail_cases": 0,
+    "error_cases": 0,
+    "overall_pass_rate_pct": 100.0,
+    "language_lock_pct": 100.0,
+    "citation_presence_pct": 100.0,
+    "canon_rigor_pct": 0.0,
+    "abstention_accuracy_pct": 0.0,
+    "multi_hop_recall_pct": 0.0,
+    "gameplay_precision_pct": 100.0,
+    "multi_turn_pass_pct": 0.0,
+    "latency_p50_s": 3.25,
+    "latency_p95_s": 3.25,
+    "avg_steps": 2
+  },
+  "results": [
+    {
+      "id": "T18",
+      "category": "gameplay_precision",
+      "expect_abstention": false,
+      "rubric": "Separa i record per game_mode / listed_in senza mescolare varianti.",
+      "rule_ok": true,
+      "language_ok": true,
+      "citation_ok": true,
+      "auto_verdict": "PASS",
+      "turns": [
+        {
+          "turn": 1,
+          "question": "Quali sono il costo e le statistiche di Rabadon's Deathcap in Standard rispetto ad ARAM o League Classic?",
+          "expected_lang": "it",
+          "detected_lang": "it",
+          "language_ok": true,
+          "answer": "Nella modalità Standard (su Summoner's Rift), il Rabadon's Deathcap ha un costo totale di 3500 oro (1100 di costo base) e fornisce 130 Potere Magico (FlatMagicDamageMod) insieme all'effetto passivo Magical Opus che aumenta il Potere Magico totale del 30% [2]. Invece, in ARAM (Howling Abyss), l'oggetto ha un costo totale di 3300 oro (840 di costo base) e offre 120 Potere Magico [3]. Nella modalità League Classic, il Rabadon's Deathcap presenta lo stesso costo totale di 3300 oro (840 di costo base) e le medesime statistiche di 120 Potere Magico della versione ARAM [4].",
+          "sources": [
+            {
+              "number": 2,
+              "path": "facts/items/rabadons-deathcap.md",
+              "section": "Standard"
+            },
+            {
+              "number": 3,
+              "path": "facts/items/rabadons-deathcap-aram.md",
+              "section": "Standard"
+            },
+            {
+              "number": 4,
+              "path": "facts/classic/items/rabadons-deathcap.md",
+              "section": "League Classic"
+            }
+          ],
+          "sources_count": 3,
+          "inline_citations_count": 3,
+          "citation_ok": true,
+          "abstained": false,
+          "refused_reason": null,
+          "steps": 2,
+          "latency_s": 3.25,
+          "error": null
+        }
+      ]
+    }
+  ]
+}

@@ -186,6 +186,55 @@ def build_facts() -> None:
 
 
 @app.command()
+def sync_lore(source: Literal["all", "universe", "cdragon", "wiki"] = typer.Option(
+        "all", help="universe = Riot Universe API; cdragon = skin universes/skinlines; wiki = official + Fandom wiki.")
+        ) -> None:
+    """Download lore snapshots (network), then build lore_documents and wiki/facts/lore (offline)."""
+    from lolwiki.ingestion.lore import sync_lore as sync
+    from lolwiki.lore import build
+    s = get_settings()
+    failed = 0
+    for name, report in sync(s, source).items():
+        typer.echo(f"{name}: {report.fetched} fetched, {report.new} new snapshots.")
+        for problem in report.failed:
+            typer.echo(f"  failed: {problem}", err=True)
+        failed += len(report.failed)
+    documents, pages = build(s)
+    typer.echo(f"{documents} lore documents, {pages} pages.")
+    if failed:
+        typer.echo(f"{failed} downloads failed; run the command again to retry them.", err=True)
+        raise typer.Exit(1)
+
+
+@app.command()
+def build_lore() -> None:
+    """Rebuild lore documents, canon status and wiki/facts/lore from the stored snapshots (offline)."""
+    from lolwiki.lore import build
+    documents, pages = build(get_settings())
+    typer.echo(f"{documents} lore documents, {pages} pages.")
+
+
+@app.command()
+def compile_lore(limit: int = typer.Option(10, min=1, help="Documents to summarise in this run."),
+                 kind: str | None = typer.Option(None, help="champion, region, race, story, universe or article.")
+                 ) -> None:
+    """Summarise lore documents with Gemini into wiki/knowledge/lore (evidence-checked, canon status inherited)."""
+    from lolwiki.lore_compiler import compile_lore as compile_documents
+    try:
+        pages, failed = compile_documents(get_settings(), limit, kind)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    for path, cached in pages:
+        typer.echo(f"{'Cached' if cached else 'Compiled'}: {path}")
+    if not pages and not failed:
+        typer.echo("Nothing to compile.")
+    for problem in failed:
+        typer.echo(f"Failed: {problem}", err=True)
+    if failed:
+        raise typer.Exit(1)
+
+
+@app.command()
 def stats() -> None:
     """Display the current local catalog coverage."""
     from lolwiki.catalog import status

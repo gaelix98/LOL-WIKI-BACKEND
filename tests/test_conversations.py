@@ -58,7 +58,7 @@ def test_conversation_lifecycle(api):
     assert conversation["title"] == "What is Example's range?"
     assert conversation["message_count"] == 2
     assert [m["role"] for m in turn["messages"]] == ["user", "assistant"]
-    assert turn["messages"][1]["sources"] == [{"number": 1, "path": "facts/Example.md"}]
+    assert turn["messages"][1]["sources"] == [{"number": 1, "path": "facts/Example.md", "section": "Stats"}]
     assert calls[0]["contents"]["question"] == "What is   Example's range?"
     assert "conversation" not in calls[0]["contents"]  # no history on the first turn
 

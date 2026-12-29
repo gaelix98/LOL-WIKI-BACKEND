@@ -29,6 +29,7 @@ from lolwiki.config import Settings
 from lolwiki.entities import _published, ddragon_track, patch_notes_track
 from lolwiki.game_data import (enrich_facts, game_snapshots, game_tables, media_for, snapshots_track,
                                spells_for)
+from lolwiki.lore import LORE_HOME_LINE, LORE_ROOT, champion_lore_paths
 from lolwiki.modes import GAME_MODES, KIND_ORDER, UNASSIGNED, modes_of, tree
 from lolwiki.spell_text import unresolved
 from lolwiki.wiki_paths import assign_paths, history_of, store
@@ -77,6 +78,8 @@ class Entity:
     game_track: dict = field(default_factory=dict)
     page: str = ""  # readable wiki path (see wiki_paths)
     game_modes: list = field(default_factory=list)  # ids of the game modes listing this entry
+    lore_pages: list = field(default_factory=list)  # (label, wiki path) of the champion's lore pages
+    variants: list = field(default_factory=list)  # other entities of the same kind and name (mode variants)
 
     @property
     def cdn(self) -> str:
@@ -234,6 +237,35 @@ def mode_suffix(entity: Entity) -> str:
     return f" ({DATA_MODES[entity.mode]})" if entity.mode else ""
 
 
+def variants_section(entity: Entity) -> list[str]:
+    """Links (and for items a comparison table) to the same-named entries of other game modes."""
+    if not entity.variants:
+        return []
+    group = sorted([entity, *entity.variants], key=lambda e: e.path)
+
+    def label(e: Entity) -> str:
+        return f"{e.title} ({DATA_MODES[e.mode]} data, ID {e.id})"
+
+    def modes(e: Entity) -> str:
+        return ", ".join(MODE_NAMES[m] for m in e.game_modes) or "None"
+
+    lines = ["## Other versions", "",
+             "Entries with the same name exist for other game modes. Their values differ: "
+             "state the game mode of every number and never mix versions.", ""]
+    if entity.kind == "items":
+        rows = []
+        for e in group:
+            gold, stats = e.facts.get("Cost") or {}, e.facts.get("Stats") or {}
+            name = label(e) if e is entity else link(label(e), entity.rel(e.path))
+            rows.append([name + (" (this page)" if e is entity else ""), modes(e), gold.get("total"),
+                         gold.get("base"), gold.get("sell"), stats or None])
+        return [*lines, *table(["Version", "Game modes", "Total cost", "Base cost", "Sell value", "Stats"], rows)]
+    for e in group:
+        text = label(e) if e is entity else link(label(e), entity.rel(e.path))
+        lines.append(f"- {text} — game modes: {modes(e)}" + (" (this page)" if e is entity else ""))
+    return [*lines, ""]
+
+
 def missing_note(tooltip: str, game: bool) -> list[str]:
     if not (missing := unresolved(tooltip)):
         return []
@@ -314,7 +346,11 @@ def champion_page(entity: Entity) -> str:
                 lines += [f"### {title}", "", *[f"- {tip}" for tip in f[key]], ""]
     if f.get("Lore"):
         lines += ["## Lore", "", f["Lore"], ""]
+    if entity.lore_pages:
+        lines += ["### Extended lore", "", "Full biography and stories, each with its canon status:", "",
+                  *[f"- [{label}]({entity.rel(path)})" for label, path in entity.lore_pages], ""]
 
+    lines += variants_section(entity)
     lines += history_summary(entity)
     folder = f"mode/{entity.mode}/" if entity.mode else ""
     per_champion = f"{entity.cdn}/data/{entity.locale}/{folder}champion/{entity.id}.json"
@@ -391,6 +427,7 @@ def item_page(entity: Entity, refs: dict) -> str:
         return ", ".join(parts)
     lines += ["## Recipe", "", f"- Builds from: {recipe(f.get('Components', [])) or 'nothing'}.",
               f"- Builds into: {recipe(f.get('Builds into', [])) or 'nothing'}.", ""]
+    lines += variants_section(entity)
     lines += history_summary(entity)
     lines += references(entity, [f"Riot Games, Data Dragon item file: {link('item.json', entity.url)} "
                                  f"({entity.version}, {entity.locale}), entry `{entity.id}`."])
@@ -426,6 +463,7 @@ def summoner_page(entity: Entity) -> str:
     lines += ["## Infobox", "", *table(["Field", "Value"], info), "## Effect", "", f["Effect"], ""]
     if f.get("Tooltip"):
         lines += ["## Tooltip", "", *quote(f["Tooltip"]), *missing_note(f["Tooltip"], False)]
+    lines += variants_section(entity)
     lines += history_summary(entity)
     lines += references(entity, [f"Riot Games, Data Dragon summoner spell file: {link('summoner.json', entity.url)} "
                                  f"({entity.version}, {entity.locale}), entry `{entity.id}`."])
@@ -514,6 +552,7 @@ def build(s: Settings) -> int:
             grouped.setdefault((mode, kind, key), {})[version] = (name, url, sha, facts)
 
         has_game = game_tables(db)
+        lore_pages = champion_lore_paths(db)
         entities: list[Entity] = []
         for (mode, kind, key), present in grouped.items():
             live = live_version(realm, kind, versions)
@@ -526,6 +565,8 @@ def build(s: Settings) -> int:
                             {v: p[1] for v, p in present.items()}, versions, realm, locale, base,
                             notes["coverage"], notes["entries"])
             entity.media = media_for(db, s, mode, kind, key, facts, version)
+            if kind == "champions" and not mode:
+                entity.lore_pages = lore_pages.get(key, [])
             if kind == "champions" and has_game:
                 patch, payload = spells_for(db, key, version)
                 if payload:
@@ -548,6 +589,13 @@ def build(s: Settings) -> int:
         e.page, e.game_modes = paths[key], listed.get(key, [])
         if "snapshots" in e.game_track:
             e.game_track = snapshots_track(e.game_track["snapshots"], e.history)
+    same_name: dict[tuple[str, str], list[Entity]] = {}
+    for e in entities:
+        if e.name:
+            same_name.setdefault((e.kind, e.name), []).append(e)
+    for group in same_name.values():
+        for e in group:
+            e.variants = [other for other in group if other is not e]
     refs = {(e.mode, e.id): (e.title, e.path) for e in entities if e.kind == "items"}
 
     written = {"facts/index.md"}
@@ -565,7 +613,8 @@ def build(s: Settings) -> int:
         write_if_changed(s.wiki_dir / rel, mode_page(mode))
         written.add(rel)
     write_if_changed(s.wiki_dir / "facts" / "index.md", catalog_index(entities, modes, versions, realm, locale))
-    write_if_changed(s.wiki_dir / "index.md", home(entities, modes, versions, realm, locale))
+    write_if_changed(s.wiki_dir / "index.md", home(entities, modes, versions, realm, locale,
+                                                   (s.wiki_dir / LORE_ROOT / "index.md").exists()))
     prune(s.wiki_dir / "facts", {s.wiki_dir / rel for rel in written})
     with duckdb.connect(str(s.database_path)) as db:
         store(db, plain, paths, listed, modes)
@@ -625,21 +674,28 @@ def catalog_index(entities: list[Entity], modes: list[dict], versions: list[str]
     return "\n".join(lines).rstrip("\n") + "\n"
 
 
-def home(entities: list[Entity], modes: list[dict], versions: list[str], realm: dict | None, locale: str) -> str:
+def home(entities: list[Entity], modes: list[dict], versions: list[str], realm: dict | None, locale: str,
+         lore: bool = False) -> str:
     counts = Counter(e.kind for e in entities if not e.mode)
     summary = ", ".join(f"{counts[kind]} {title.lower()}" for kind, title in KIND_TITLES.items() if counts[kind])
     lines = ["# LoL Knowledge Wiki", "", live_line(realm, versions, locale), "",
              f"- [Data Dragon catalog](facts/index.md): {summary}.",
              *[f"- [{mode['name']}](facts/modes/{mode['id']}/index.md)" for mode in modes],
+             *([LORE_HOME_LINE] if lore else []),
              "- Game patch notes: `knowledge/patches/<patch>.md`.", ""]
     return "\n".join(lines)
 
 
 def prune(root: Path, keep: set[Path]) -> None:
-    """Delete generated files that are no longer produced (e.g. the old per-version folders)."""
+    """Delete generated files that are no longer produced (e.g. the old per-version folders).
+
+    ``facts/lore`` belongs to ``lolwiki.lore`` and is never touched here."""
     if not root.exists():
         return
+    lore = root / "lore"
     for path in sorted(root.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+        if path == lore or lore in path.parents:
+            continue
         if path.is_file() and path not in keep:
             path.unlink()
         elif path.is_dir() and not any(path.iterdir()):

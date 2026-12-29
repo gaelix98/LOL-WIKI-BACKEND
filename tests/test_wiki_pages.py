@@ -86,7 +86,10 @@ def wiki(tmp_path, monkeypatch):
                                         stats={"PercentAttackSpeedMod": 0.25}, description="<stats>Speed</stats>",
                                         into=["2"], maps={"11": True}),
                               "2": dict(name="Greaves", gold={"total": 1100}, stats={}, description="Fast",
-                                        **{"from": ["1", "1"]})}},
+                                        **{"from": ["1", "1"]}),
+                              "3": dict(name="Boots", gold={"total": 350, "base": 350, "sell": 245,
+                                                            "purchasable": True},
+                                        stats={"PercentAttackSpeedMod": 0.3}, description="Speed", maps={"12": True})}},
             "runesReforged": [{"name": "Domination", "slots": [{"runes": [
                 {"id": 9, "key": "Shock", "name": "Shock", "icon": "perk/shock.png",
                  "shortDesc": "Short <b>text</b>", "longDesc": "Long<br>text"}]}]}],
@@ -105,7 +108,7 @@ def wiki(tmp_path, monkeypatch):
     (patches / "26.1.md").write_text("# Patch 26.1\n\nPublished: 2026-01-10T18:00:00.000Z\n\n"
                                      "## Champions\n### Example\n- Q damage up.\n", encoding="utf-8")
     sync_versions(s, 3, download)
-    assert build_facts(s) == 5
+    assert build_facts(s) == 6
     return s, realm, download
 
 
@@ -142,6 +145,10 @@ def test_items_runes_spells_index_pruning_and_determinism(wiki):
     assert "| `PercentAttackSpeedMod` | 0.25 | 25% |" in item
     assert "- Builds into: [Greaves](greaves.md)." in item
     assert "- Builds from: [Boots](boots.md) ×2." in read(s, "facts/items/greaves.md")
+    assert "## Other versions" in item
+    assert "| [Boots (Standard data, ID 3)](boots-aram.md) | ARAM (Howling Abyss) | 350 | 350 | 245 |" in item
+    assert "(this page)" in item and "## Other versions" not in read(s, "facts/items/greaves.md")
+    assert "[Boots (Standard data, ID 1)](boots.md)" in read(s, "facts/items/boots-aram.md")
     rune = read(s, "facts/runes/shock.md")
     assert "Keystone (slot 0)" in rune and "Short text" in rune and "Long\\\ntext" in rune
     assert "> Blink 400 units" in read(s, "facts/summoner-spells/flash.md")

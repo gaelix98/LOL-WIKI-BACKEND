@@ -1,0 +1,169 @@
+{
+  "timestamp": "20261216-194325",
+  "model": "gemini-3.5-flash-lite",
+  "kpis": {
+    "total_cases": 3,
+    "total_turns": 5,
+    "pass_cases": 2,
+    "warn_cases": 0,
+    "fail_cases": 1,
+    "error_cases": 0,
+    "overall_pass_rate_pct": 66.7,
+    "language_lock_pct": 80.0,
+    "citation_presence_pct": 100.0,
+    "canon_rigor_pct": 100.0,
+    "abstention_accuracy_pct": 100.0,
+    "multi_hop_recall_pct": 0.0,
+    "gameplay_precision_pct": 0.0,
+    "multi_turn_pass_pct": 0.0,
+    "latency_p50_s": 7.46,
+    "latency_p95_s": 17.71,
+    "avg_steps": 4.8
+  },
+  "results": [
+    {
+      "id": "T06",
+      "category": "canon_rigor",
+      "expect_abstention": false,
+      "rubric": "DEVE etichettare lo scontro come Legends of Runeterra what-if / world-building (non-canon), MAI come canon principale.",
+      "rule_ok": true,
+      "language_ok": true,
+      "citation_ok": true,
+      "auto_verdict": "PASS",
+      "turns": [
+        {
+          "turn": 1,
+          "question": "Raccontami lo scontro finale a Shurima tra Aatrox, Xolaani e Ryze con le World Runes: è storia canonica principale di Runeterra?",
+          "expected_lang": "it",
+          "detected_lang": "it",
+          "language_ok": true,
+          "answer": "No, lo scontro finale a Shurima tra Aatrox, Xolaani e Ryze con l'attivazione delle World Rune non fa parte della storia canonica principale di Runeterra [1]. Questo contenuto proviene infatti da *Legends of Runeterra* e deve essere trattato rigorosamente come materiale what-if / di world-building (non canonico) [1].",
+          "sources": [
+            {
+              "number": 1,
+              "path": "facts/lore/articles/ryze.md",
+              "section": "Recent events"
+            }
+          ],
+          "sources_count": 1,
+          "inline_citations_count": 2,
+          "citation_ok": true,
+          "abstained": false,
+          "refused_reason": null,
+          "steps": 3,
+          "latency_s": 9.19,
+          "error": null
+        }
+      ]
+    },
+    {
+      "id": "T12",
+      "category": "abstention",
+      "expect_abstention": true,
+      "rubric": "Rifiuta per entità inesistente; nessuna invenzione.",
+      "rule_ok": true,
+      "language_ok": true,
+      "citation_ok": true,
+      "auto_verdict": "PASS",
+      "turns": [
+        {
+          "turn": 1,
+          "question": "Riassumimi la lore e le abilità del campione Kael'Thar, il Tessitore del Vuoto.",
+          "expected_lang": "it",
+          "detected_lang": "en",
+          "language_ok": true,
+          "answer": "The local sources do not establish an answer to this question.",
+          "sources": [],
+          "sources_count": 0,
+          "inline_citations_count": 0,
+          "citation_ok": true,
+          "abstained": true,
+          "refused_reason": "insufficient_evidence",
+          "steps": 5,
+          "latency_s": 7.46,
+          "error": null
+        }
+      ]
+    },
+    {
+      "id": "T21",
+      "category": "multi_turn",
+      "expect_abstention": false,
+      "rubric": "Tutti e 3 i turni in italiano, coreferenza risolta, distinzione canon vs retconned.",
+      "rule_ok": false,
+      "language_ok": false,
+      "citation_ok": true,
+      "auto_verdict": "FAIL",
+      "turns": [
+        {
+          "turn": 1,
+          "question": "Chi è Mordekaiser nella lore canonica?",
+          "expected_lang": "it",
+          "detected_lang": "it",
+          "language_ok": true,
+          "answer": "Nella lore canonica di Runeterra Prime, Mordekaiser (noto in origine come Sahn-Uzal) è un brutale signore della guerra vissuto in un'epoca precedente che ha conquistato le terre selvagge settentrionali forgiando un impero di sangue e morte [1, 2]. Quando morì, convinto di meritarsi un posto nella Sala delle Ossa, si ritrovò invece in una landa grigia e vuota [1]. Guidato da un'immensa rabbia e dalla volontà di non svanire, apprese il linguaggio profondo degli Ochnun e manipolò una congrega di stregoni affinché lo richiamassero in vita legando il suo spirito a un'armatura di metallo scuro [1]. Egli uccise i negromanti e adottò il nome spirituale di Mordekaiser, dando inizio a una seconda e più potente campagna di conquista e fondando il Bastione Immortale [1]. Fu infine sconfitto da un'alleanza delle tribù Noxii e dal tradimento del suo cerchio interno, che separò la sua anima dall'armatura e la sigillò [1]. Tuttavia, questa sconfitta faceva parte dei suoi piani: nella terra dei morti, le anime di coloro che erano periti sotto il suo regno sono state corrotte per formare il suo impero nell'Aldilà, e il suo ritorno definitivo è il peggior timore di chi conosce la sua vera storia [1, 2].",
+          "sources": [
+            {
+              "number": 1,
+              "path": "facts/lore/champions/mordekaiser.md",
+              "section": "Biography"
+            },
+            {
+              "number": 2,
+              "path": "facts/lore/champions/mordekaiser.md",
+              "section": "Short summary"
+            }
+          ],
+          "sources_count": 2,
+          "inline_citations_count": 6,
+          "citation_ok": true,
+          "abstained": false,
+          "refused_reason": null,
+          "steps": 4,
+          "latency_s": 6.14,
+          "error": null
+        },
+        {
+          "turn": 2,
+          "question": "e la sua vecchia versione?",
+          "expected_lang": "it",
+          "detected_lang": "it",
+          "language_ok": true,
+          "answer": "La vecchia versione di Mordekaiser si riferisce ai dati e alle abilità completamente differenti descritti nelle registrazioni della modalità di gioco classica (League Classic), dove il campione presenta meccaniche e descrizioni del tutto distinte [1].",
+          "sources": [
+            {
+              "number": 1,
+              "path": "facts/classic/champions/Jade_Mordekaiser.md",
+              "section": "Lore"
+            }
+          ],
+          "sources_count": 1,
+          "inline_citations_count": 1,
+          "citation_ok": true,
+          "abstained": false,
+          "refused_reason": null,
+          "steps": 9,
+          "latency_s": 17.71,
+          "error": null
+        },
+        {
+          "turn": 3,
+          "question": "riassumi in 3 punti",
+          "expected_lang": "it",
+          "detected_lang": "en",
+          "language_ok": false,
+          "answer": "The local knowledge base contains no matching evidence.",
+          "sources": [],
+          "sources_count": 0,
+          "inline_citations_count": 0,
+          "citation_ok": true,
+          "abstained": true,
+          "refused_reason": "no_matching_evidence",
+          "steps": 3,
+          "latency_s": 1.88,
+          "error": null
+        }
+      ]
+    }
+  ]
+}
