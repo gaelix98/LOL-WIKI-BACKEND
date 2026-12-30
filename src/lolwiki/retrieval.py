@@ -1,4 +1,5 @@
 import math
+import os
 import posixpath
 import re
 from collections import Counter, defaultdict
@@ -6,9 +7,26 @@ from functools import lru_cache
 from pathlib import Path
 
 
+def _scan(base: Path, folder: Path | None = None):
+    """(relative path, mtime_ns) of every Markdown page below `base`, from the directory listing itself
+    (one stat per file would be very slow on synced drives)."""
+    with os.scandir(folder or base) as entries:
+        for entry in entries:
+            if entry.is_dir():
+                yield from _scan(base, Path(entry.path))
+            elif entry.name.endswith(".md") and entry.is_file():
+                # Only symlinks can point outside the wiki.
+                if entry.is_symlink() and not Path(entry.path).resolve().is_relative_to(base):
+                    continue
+                yield Path(entry.path).relative_to(base).as_posix(), entry.stat().st_mtime_ns
+
+
+def manifest(root: Path) -> tuple[tuple[str, int], ...]:
+    return tuple(sorted(_scan(root.resolve())))
+
+
 def pages(root: Path) -> list[str]:
-    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*.md")
-                  if p.is_file() and p.resolve().is_relative_to(root.resolve()))
+    return [path for path, _ in manifest(root)]
 
 
 def tokens(text):
@@ -230,8 +248,7 @@ def index(root, manifest):
 
 
 def search(root: Path, query: str, limit=6):
-    manifest = tuple((p, (root / p).stat().st_mtime_ns) for p in pages(root))
-    chunks, postings, lengths, avg = index(root, manifest)
+    chunks, postings, lengths, avg = index(root, manifest(root))
     scores = defaultdict(float)
     for token in set(tokens(query)):
         matches = postings.get(token, [])

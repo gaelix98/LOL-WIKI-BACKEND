@@ -251,6 +251,46 @@ def test_html_to_text_drops_comments_and_lua_errors():
     assert "Lua error" not in text
 
 
+def test_sections_the_extract_leaves_empty_are_filled_from_the_rendered_html(settings):
+    from lolwiki.ingestion.lore import empty_sections, html_sections
+
+    extract = ("Star Guardians protect the stars. " * 3 +
+               "\n\n\n== History ==\n\n\n=== New Stars ===\n\n\n== Trivia ==\n\n\n== See also ==\nInvasion\n\n\n== References ==")
+    html = (
+        '<div class="mw-parser-output"><p>Intro</p>'
+        '<div class="mw-heading mw-heading2"><h2 id="History">History</h2><span class="mw-editsection">[edit]</span></div>'
+        '<div class="mw-heading mw-heading3"><h3 id="New_Stars">New Stars</h3></div>'
+        '<div class="card"><span>⮞ Edit • Image • Reference</span><div>Short Story New Stars</div>'
+        '<p>Star Guardians stand together.</p></div>'
+        '<h2>Trivia</h2><div class="tabber"><ul><li>First fact.</li><li>Second fact.</li></ul></div>'
+        '<h2>References</h2><div class="reflist"><ol><li>A reference</li></ol></div></div>'
+    )
+    assert empty_sections(extract) == [(2, "History", 0), (3, "New Stars", 0), (2, "Trivia", 0), (2, "References", 0)]
+    found = html_sections(html)
+    assert found[(3, "New Stars", 0)] == "Short Story New Stars\n\nStar Guardians stand together."
+    assert found[(2, "Trivia", 0)] == "- First fact.\n\n- Second fact."
+    assert (2, "History", 0) not in found and (2, "References", 0) not in found
+
+    def download(url):
+        query = {k: v[0] for k, v in parse_qs(urlparse(url).query).items()}
+        if query.get("action") == "parse":
+            return json.dumps({"parse": {"text": html}}).encode()
+        page = {"pageid": 7, "title": "Universe:Star Guardian", "extract": extract, "categories": [],
+                "revisions": [{"revid": 70, "timestamp": "2026-03-01T10:00:00Z"}]}
+        return json.dumps({"query": {"pages": [page]}}).encode()
+
+    sync_wiki(settings, replace(OFFICIAL_WIKI, categories=(), titles=("Universe:Star Guardian",)), download)
+    with duckdb.connect(str(settings.database_path), read_only=True) as db:
+        kinds = {r[0] for r in db.execute("SELECT kind FROM lore_snapshots").fetchall()}
+    assert kinds == {"page", "page-sections"}
+    lore.build(settings)
+    text = docs(settings, title="Star Guardian")[0]["text"]
+    assert "### New Stars\n\nShort Story New Stars\n\nStar Guardians stand together." in text
+    assert "- Second fact." in text and "Edit •" not in text
+    assert "## See also\nInvasion" in text
+    assert "## References" not in text  # still empty: dropped instead of shown as a dead heading
+
+
 def test_clean_wiki_text_strips_debug_arrows_lua_and_flags_lor():
     raw = "\n\n".join([
         "## Recent events",

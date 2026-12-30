@@ -171,7 +171,7 @@ def clean_wiki_text(text: str, title: str = "") -> str:
         section_has_lor = any(_LOR_CONTENT_RE.search(b) for b in body)
         out_body: list[str] = []
         for block in body:
-            if _CAROUSEL_ARROW_RE.fullmatch(block) or _GALLERY_COUNTER_RE.fullmatch(block):
+            if _CAROUSEL_ARROW_RE.fullmatch(block) or _GALLERY_COUNTER_RE.fullmatch(block) or block == "▲ TOP ▲":
                 continue
             # Drop blocks or list items that consist solely of a Lua error.
             stripped = block.lstrip("- ").strip()
@@ -201,7 +201,21 @@ def clean_wiki_text(text: str, title: str = "") -> str:
             cleaned_blocks.append(_LOR_NOTICE)
         cleaned_blocks.extend(out_body)
 
-    return re.sub(r"\n{3,}", "\n\n", "\n\n".join(cleaned_blocks)).strip()
+    return re.sub(r"\n{3,}", "\n\n", "\n\n".join(_drop_empty_headings(cleaned_blocks))).strip()
+
+
+def _drop_empty_headings(blocks: list[str]) -> list[str]:
+    """Remove headings with no text of their own and no non-empty subsection (repeated until stable)."""
+    def level(block: str) -> int:
+        match = re.match(r"(#{1,6}) \S", block)
+        return len(match[1]) if match else 0
+
+    while True:
+        empty = {i for i, block in enumerate(blocks) if level(block) and "\n" not in block
+                 and (i + 1 == len(blocks) or (level(blocks[i + 1]) and level(blocks[i + 1]) <= level(block)))}
+        if not empty:
+            return blocks
+        blocks = [block for i, block in enumerate(blocks) if i not in empty]
 
 
 def wiki_text(extract: str) -> str:
@@ -296,11 +310,29 @@ def parse_riot(kind: str, key: str, payload, base: dict) -> list[Revision]:
     raise ValueError(f"Unknown Riot lore snapshot kind: {kind}")
 
 
-def parse_wiki(source: str, payload: dict, base: dict) -> list[Revision]:
+def fill_sections(text: str, sections: list[dict]) -> str:
+    """Put the text of ``sections`` (see ``ingestion.lore.html_sections``) under their empty Markdown headings."""
+    wanted = {(s["level"], s["heading"], s["nth"]): s["text"] for s in sections}
+    lines, seen = [], {}
+    for line in text.split("\n"):
+        lines.append(line)
+        heading = re.fullmatch(r"(#{2,6}) (.+?)\s*", line)
+        if not heading:
+            continue
+        key = (len(heading[1]), " ".join(heading[2].split()))
+        nth = seen[key] = seen.get(key, -1) + 1
+        if body := wanted.get((*key, nth)):
+            lines += ["", body, ""]
+    return "\n".join(lines)
+
+
+def parse_wiki(source: str, payload: dict, base: dict, extra: dict | None = None) -> list[Revision]:
     title = payload["title"]
     display = title.split(":", 1)[-1] if title.startswith("Universe:") else title
     subject = re.sub(r"\s*\((?:legacy|old)\)$", "", display, flags=re.I)
     raw_text = payload["extract"] if payload.get("format") == "markdown" else wiki_text(payload["extract"])
+    if extra and extra.get("revid") == payload.get("revid"):
+        raw_text = fill_sections(raw_text, extra["sections"])
     text = clean_wiki_text(raw_text, title=display)
     return [Revision(f"{source}:{payload['pageid']}", "article", norm(subject), display,
                      text, source=source, license=payload.get("license", "CC BY-SA"),
@@ -370,6 +402,12 @@ def read_revisions(rows: list[tuple]) -> list[Revision]:
         return dict(url=row[3], as_of=row[6], source_sha=row[4], fetched_at=str(row[7]))
 
     revisions: list[Revision] = []
+    # Text of sections the API extract left empty, one snapshot per page (the newest wins).
+    extra_sections: dict[tuple[str, int], dict] = {}
+    for row in rows:
+        if row[0] in ("lol-wiki", "fandom") and row[1] == "page-sections":
+            extra = load(row[5], row[4])
+            extra_sections[(row[0], extra["pageid"])] = extra
     cdragon = [r for r in rows if r[0] == "cdragon"]
     latest = {}
     for row in cdragon:
@@ -405,8 +443,11 @@ def read_revisions(rows: list[tuple]) -> list[Revision]:
                           skins=standalone_skins),
                 **base(row),
             ))
+        elif source in ("lol-wiki", "fandom") and kind == "page-sections":
+            continue  # merged into its page below
         elif source in ("lol-wiki", "fandom"):
-            revisions += parse_wiki(source, load(row[5], row[4]), base(row))
+            page = load(row[5], row[4])
+            revisions += parse_wiki(source, page, base(row), extra_sections.get((source, page["pageid"])))
     return revisions
 
 
@@ -718,7 +759,9 @@ def render(doc: dict, by_id: dict, older: dict, current: dict, champion_pages: d
             lines += [f"- Featured champions: {', '.join(champions)}"]
         lines += ["", "## Story", "", doc["text"], ""]
     else:
-        lines += ["", "## Text", "", doc["text"], ""]
+        # Articles that open with their own headings need no "Text" wrapper above them.
+        lines += [""] if doc["text"].lstrip().startswith("#") else ["", "## Text", ""]
+        lines += [doc["text"], ""]
     return "\n".join(lines).rstrip("\n") + "\n"
 
 

@@ -1,3 +1,4 @@
+import threading
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -19,8 +20,17 @@ from lolwiki.retrieval import pages, search
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # Build the search index in the background so the first Codex search or chat question is not slow.
+    threading.Thread(target=warm_search_index, daemon=True).start()
     yield
     close_stores()
+
+
+def warm_search_index() -> None:
+    try:
+        search(get_settings().wiki_dir, "warmup", limit=1)
+    except Exception:  # noqa: BLE001 - warming is best effort; real requests report their own errors
+        pass
 
 
 app = FastAPI(title="LoL Knowledge Wiki", lifespan=lifespan)

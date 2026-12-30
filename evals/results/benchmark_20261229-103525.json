@@ -1,0 +1,90 @@
+{
+  "timestamp": "20261229-103525",
+  "model": "gemini-3.5-flash-lite",
+  "kpis": {
+    "total_cases": 1,
+    "total_turns": 1,
+    "pass_cases": 1,
+    "warn_cases": 0,
+    "fail_cases": 0,
+    "error_cases": 0,
+    "overall_pass_rate_pct": 100.0,
+    "language_lock_pct": 100.0,
+    "citation_presence_pct": 100.0,
+    "canon_rigor_pct": 0.0,
+    "abstention_accuracy_pct": 0.0,
+    "multi_hop_recall_pct": 0.0,
+    "gameplay_precision_pct": 0.0,
+    "multi_turn_pass_pct": 100.0,
+    "latency_p50_s": 18.68,
+    "latency_p95_s": 18.68,
+    "avg_steps": 7
+  },
+  "results": [
+    {
+      "id": "T25",
+      "category": "multi_turn",
+      "expect_abstention": false,
+      "rubric": "Integra lore, lookup Data Dragon e patch_history in un'unica risposta coerente in italiano con citazioni puntuali.",
+      "rule_ok": true,
+      "language_ok": true,
+      "citation_ok": true,
+      "auto_verdict": "PASS",
+      "turns": [
+        {
+          "turn": 1,
+          "question": "Di che regione è Azir nella lore canonica, quali sono le sue abilità in gioco e ha ricevuto modifiche nelle ultime patch locali?",
+          "expected_lang": "it",
+          "detected_lang": "it",
+          "language_ok": true,
+          "answer": "Nella lore canonica, Azir è originario della regione di Shurima [1]. Per quanto riguarda le sue abilità in gioco (con valori di tooltip derivati dai dati di CommunityDragon per la patch 16.23) [3]:\n- **Passiva - Eredità di Shurima**: Azir può evocare il Disco del Sole dalle rovine delle torri alleate o nemiche [4].\n- **Q - Smarrimento della sabbia**: Azir invia tutti i Soldati di Sabbia verso una posizione, infliggendo danni magici e applicando un rallentamento della durata di 1 secondo; ha un costo in mana di 70/80/90/100/110 e una ricarica di 14/12/10/8/6 secondi a seconda del rango (da 1 a 5) [5].\n- **W - Sorgi!**: Azir evoca un Soldato di Sabbia per attaccare i bersagli vicini al suo posto, infliggendo danni magici ai nemici in linea; ha un costo in mana di 40/35/30/25/20 e una ricarica fissa di 1,5 secondi a seconda del rango (da 1 a 5) [6].\n- **E - Sabbie mobili**: Azir si scuda brevemente e scatta verso uno dei suoi Soldati di Sabbia danneggiando i nemici; se colpisce un campione nemico, prepara all'istante un nuovo Soldato di Sabbia e interrompe lo scatto; ha un costo in mana fisso di 60 e una ricarica di 22/20,5/19/17,5/16 secondi a seconda del rango (da 1 a 5) [7].\n- **R - Divisione dell'imperatore**: Azir evoca un muro di soldati che caricano in avanti, respingendo e danneggiando i nemici; ha un costo in mana fisso di 100 e una ricarica di 120/105/90 secondi a seconda del rango (da 1 a 3) [8].\n\nInfine, per quanto riguarda le ultime patch locali, non sono presenti patch verificate (game_patches_checked è vuoto), quindi non risultano modifiche elencate nelle patch locali [nil].",
+          "sources": [
+            {
+              "number": 1,
+              "path": "facts/lore/champions/azir.md",
+              "section": null
+            },
+            {
+              "number": 3,
+              "path": "facts/champions/Azir.md",
+              "section": "Abilities"
+            },
+            {
+              "number": 4,
+              "path": "facts/champions/Azir.md",
+              "section": "Abilities / Passive — Shurima's Legacy"
+            },
+            {
+              "number": 5,
+              "path": "facts/champions/Azir.md",
+              "section": "Abilities / Q — Conquering Sands"
+            },
+            {
+              "number": 6,
+              "path": "facts/champions/Azir.md",
+              "section": "Abilities / W — Arise!"
+            },
+            {
+              "number": 7,
+              "path": "facts/champions/Azir.md",
+              "section": "Abilities / E — Shifting Sands"
+            },
+            {
+              "number": 8,
+              "path": "facts/champions/Azir.md",
+              "section": "Abilities / R — Emperor's Divide"
+            }
+          ],
+          "sources_count": 7,
+          "inline_citations_count": 7,
+          "citation_ok": true,
+          "abstained": false,
+          "refused_reason": null,
+          "steps": 7,
+          "latency_s": 18.68,
+          "error": null
+        }
+      ]
+    }
+  ]
+}

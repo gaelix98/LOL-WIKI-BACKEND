@@ -6,7 +6,7 @@ import pytest
 
 from lolwiki import agent
 from lolwiki.config import Settings
-from lolwiki.retrieval import SECTION_CHARS, page_sections, resolve_page, search
+from lolwiki.retrieval import SECTION_CHARS, page_sections, pages, resolve_page, search
 
 PATCH = """# Patch 26.14 Notes
 
@@ -114,6 +114,17 @@ def test_long_sections_are_split_with_table_headers_and_found_by_search(wiki):
     assert sections[hit["section"]]["text"] == parts[-1]["text"]
 
 
+def test_pages_lists_markdown_files_and_skips_symlinks_leaving_the_wiki(wiki, tmp_path):
+    expected = ["facts/champions/Galio.md", "facts/champions/Galio/patch-history.md", "knowledge/patches/26.14.md"]
+    assert pages(wiki) == expected
+    link = wiki / "facts" / "escape.md"
+    try:
+        link.symlink_to(tmp_path / "secret.md")
+    except OSError:
+        pytest.skip("symlinks not permitted on this system")
+    assert pages(wiki) == expected
+
+
 def test_pages_outside_the_wiki_cannot_be_opened(wiki, tmp_path):
     assert resolve_page(wiki, "knowledge/patches/26.14.md") == "knowledge/patches/26.14.md"
     for page in ["../secret.md", "facts/../../secret.md", str(tmp_path / "secret.md"), "facts", "missing.md"]:
@@ -185,6 +196,7 @@ def test_agent_keeps_navigating_when_the_answer_check_fails(settings, wiki, monk
 
 
 def test_agent_refusals_tool_errors_and_budget(settings, wiki, monkeypatch, caplog):
+    monkeypatch.setattr(agent, "MAX_ANSWER_RETRIES", 2)
     caplog.set_level(logging.INFO, logger=agent.logger.name)
     gemini = FakeGemini(monkeypatch, [
         {"action": "read", "reason": "Outside.", "path": "../secret.md"},
@@ -196,12 +208,15 @@ def test_agent_refusals_tool_errors_and_budget(settings, wiki, monkeypatch, capl
     assert "private" not in caplog.text
 
     caplog.clear()
-    unsupported = {"answer": "", "citations": [], "supported": False, "reason": "No date."}
+    unsupported = {"answer": "Nessuna data trovata.", "citations": [], "supported": False, "reason": "No date."}
     read = {"action": "read", "reason": "Galio.", "path": "facts/champions/Galio.md"}
+
+    def read_patch(section):
+        return {"action": "read", "reason": "More.", "path": "knowledge/patches/26.14.md", "sections": [section]}
     stop = {"action": "answer", "reason": "Check."}
-    FakeGemini(monkeypatch, [read, stop, unsupported, stop, unsupported, stop, unsupported])
+    FakeGemini(monkeypatch, [read, stop, unsupported, read_patch(1), stop, unsupported, read_patch(2), stop, unsupported])
     reply = agent.ask(settings, "Quando è uscita T1 Galio?")
-    assert reply["sources"] == []
+    assert reply == {"answer": "Nessuna data trovata.", "sources": []}
     refused = next(e for e in events(caplog) if e["event"] == "answer.refused")
     assert refused["reason"] == "insufficient_evidence" and refused["model_reason"] == "No date."
     assert len([e for e in events(caplog) if e["event"] == "answer.evaluated"]) == agent.MAX_ANSWER_RETRIES + 1
@@ -277,6 +292,24 @@ def test_insistent_early_answer_reads_the_search_matches(settings, wiki, monkeyp
     records = gemini.calls[-1][1]["records"]
     assert any("T1 Galio" in r["heading"] for r in records)
     assert any(e.get("fallback") == "read_search_matches" for e in events(caplog))
+
+
+def test_agent_cannot_repeat_a_rejected_answer_without_reading_more(settings, wiki, monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger=agent.logger.name)
+    patch = "knowledge/patches/26.14.md"
+    unsupported = {"answer": "", "citations": [], "supported": False, "reason": "Who is missing."}
+    stop = {"action": "answer", "reason": "Again."}
+    gemini = FakeGemini(monkeypatch, [
+        {"action": "read", "reason": "Skin.", "path": "facts/champions/Galio.md"}, stop, unsupported,
+        stop,  # rejected without calling the answer model: nothing new was read
+        {"action": "read", "reason": "Other page.", "path": patch, "sections": [section_id(wiki, patch, "T1 Galio")]},
+        stop, {"answer": "T1 Galio [2].", "citations": [2], "supported": True},
+    ])
+
+    assert agent.ask(settings, "Chi è T1 Galio?")["sources"][0]["number"] == 2
+    assert gemini.steps()[3]["trail"][-1]["observation"]["verdict"] == agent.NOTHING_NEW
+    assert [schema for schema, _ in gemini.calls].count("Answer") == 2
+    assert any(e.get("reason") == "nothing_new_read" for e in events(caplog) if e["event"] == "answer.rejected")
 
 
 def test_first_read_of_a_page_lists_its_other_sections(settings, wiki, monkeypatch):

@@ -113,6 +113,99 @@ def html_to_text(html: str | None, heading_level: int = 3) -> str:
     return "\n\n".join(blocks)
 
 
+# --- sections the plain-text extract leaves empty ------------------------------------------------
+# TextExtracts only returns running text: story cards, tab panels, galleries and Lua-generated lists come
+# back as empty headings. The rendered HTML of the same revision still has them.
+
+_EXTRACT_HEADING_RE = re.compile(r"^(={2,6})\s*(.+?)\s*\1\s*$")
+_BLOCK_TAGS = frozenset({"p", "li", "dd", "dt", "td", "th", "tr", "div", "ul", "ol", "dl", "table", "caption",
+                         "blockquote", "pre", "section", "figure", "figcaption", "center", "details", "summary"})
+_HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+_SECTION_SKIPPED_TAGS = frozenset({"style", "script", "noscript", "sup", "nav", "form", "button", "img"})
+_SECTION_SKIPPED_CLASSES = ("mw-editsection", "navbox", "toc", "reflist", "mw-references-wrap", "scribunto-error",
+                            "collection-widget", "character-roster", "game-navigation")
+_UI_NOISE_RE = re.compile(r"[⮜⮞◀▶➤‹›]+|\bEdit\s*•\s*Image\s*•\s*Reference\b|\bEdit\s*•\s*Reference\b")
+SECTION_CHARS = 8000
+
+
+def empty_sections(extract: str) -> list[tuple[int, str, int]]:
+    """(level, heading, nth) of every heading of a plain-text extract that has no text before the next heading.
+
+    ``nth`` counts headings with the same level and text, so repeated titles stay distinguishable."""
+    found: list[tuple[int, str, int]] = []
+    seen: dict[tuple[int, str], int] = {}
+    pending: tuple[int, str, int] | None = None
+    for line in extract.splitlines():
+        heading = _EXTRACT_HEADING_RE.match(line.strip())
+        if heading:
+            if pending:
+                found.append(pending)
+            key = (len(heading[1]), " ".join(heading[2].split()))
+            pending = (*key, seen.get(key, 0))
+            seen[key] = seen.get(key, 0) + 1
+        elif line.strip():
+            pending = None
+    if pending:
+        found.append(pending)
+    return found
+
+
+def html_sections(html: str | None) -> dict[tuple[int, str, int], str]:
+    """Text of every section of a rendered article, keyed like ``empty_sections``.
+
+    A section runs from its heading to the next heading of any level; tables, tab panels and cards are
+    kept as text blocks, edit links, references and navigation boxes are dropped."""
+    soup = BeautifulSoup(html or "", "html.parser")
+    for br in soup.find_all("br"):
+        br.replace_with("\n")
+    sections: dict[tuple[int, str, int], str] = {}
+    counts: dict[tuple[int, str], int] = {}
+    state: dict = {"key": None, "blocks": [], "buffer": []}
+
+    def flush() -> None:
+        text = " ".join("".join(state["buffer"]).split())
+        state["buffer"].clear()
+        text = " ".join(_UI_NOISE_RE.sub(" ", text).split())
+        if text and (not state["blocks"] or state["blocks"][-1] != text):
+            state["blocks"].append(text)
+
+    def close() -> None:
+        flush()
+        if state["key"] and state["blocks"]:
+            sections[state["key"]] = "\n\n".join(state["blocks"])[:SECTION_CHARS].rstrip()
+        state["blocks"] = []
+
+    def skipped(tag: Tag) -> bool:
+        classes = " ".join(tag.get("class") or [])
+        return tag.name in _SECTION_SKIPPED_TAGS or any(name in classes for name in _SECTION_SKIPPED_CLASSES)
+
+    def walk(node: Tag) -> None:
+        for child in node.children:
+            if isinstance(child, _NON_TEXT_NODES):
+                continue
+            if isinstance(child, NavigableString):
+                state["buffer"].append(str(child))
+            elif not isinstance(child, Tag) or skipped(child):
+                continue
+            elif child.name in _HEADING_TAGS:
+                close()
+                key = (int(child.name[1]), " ".join(child.get_text().split()))
+                state["key"] = (*key, counts.get(key, 0))
+                counts[key] = counts.get(key, 0) + 1
+            elif child.name in _BLOCK_TAGS:
+                flush()
+                if child.name == "li":
+                    state["buffer"].append("- ")
+                walk(child)
+                flush()
+            else:
+                walk(child)
+
+    walk(soup)
+    close()
+    return sections
+
+
 @dataclass
 class SyncReport:
     fetched: int = 0
@@ -314,6 +407,17 @@ def fetch_pages(download: Download, site: Wiki, titles: list[str]) -> list[dict]
                           disableeditsection="1", disabletoc="1")
             page["extract"] = html_to_text(parsed["parse"]["text"], heading_level=2)
             page["format"] = "markdown"
+    else:
+        for page in pages.values():
+            if empty := empty_sections(page["extract"]):
+                try:
+                    parsed = _api(download, site, action="parse", pageid=str(page["pageid"]), prop="text",
+                                  disableeditsection="1", disabletoc="1")
+                except (OSError, ValueError):
+                    continue  # the text is optional: the page is kept and the sections retried on the next sync
+                found = html_sections(parsed["parse"]["text"])
+                page["sections"] = [dict(level=level, heading=heading, nth=nth, text=found[(level, heading, nth)])
+                                    for level, heading, nth in empty if found.get((level, heading, nth))]
     return list(pages.values())
 
 
@@ -357,6 +461,14 @@ def sync_wiki(s: Settings, site: Wiki, download: Download = http_get, workers: i
                 data = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()
                 report.fetched += 1
                 report.new += store(db, s, site.name, "page", str(page["pageid"]), url, data, revision["timestamp"])
+                if page.get("sections"):
+                    # A separate snapshot: the page snapshot stays exactly what the API returned.
+                    extra = dict(site=site.name, pageid=page["pageid"], title=page["title"],
+                                 revid=revision["revid"], sections=page["sections"])
+                    report.new += store(db, s, site.name, "page-sections", str(page["pageid"]),
+                                        f"{url}&sections=html",
+                                        json.dumps(extra, ensure_ascii=False, sort_keys=True).encode(),
+                                        revision["timestamp"])
     return report
 
 
