@@ -13,7 +13,7 @@ def test_version():
     assert __version__ in result.output
 
 
-# --- Acceptance tests for your TODO (Fase 0: `lolwiki info`) ---------------
+# --- `lolwiki info` ----------------------------------------------------------
 
 
 def test_info_shows_paths_and_model(monkeypatch):

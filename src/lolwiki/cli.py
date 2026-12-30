@@ -26,22 +26,9 @@ def version() -> None:
     typer.echo(__version__)
 
 
-# ---------------------------------------------------------------------------
-# TODO(you) - Fase 0
-# Aggiungi un comando `info` che stampi, una riga ciascuno:
-#   - project root, raw_dir, database_path, wiki_dir
-#   - ddragon_locale e ddragon_realm
-#   - llm_model
-#   - "Gemini API key: set" oppure "Gemini API key: missing"
-# Regola di sicurezza: il valore della chiave NON deve MAI essere stampato.
-# Suggerimenti:
-#   - usa `get_settings()` (già importato) e `PROJECT_ROOT` da lolwiki.config
-#   - `settings.gemini_api_key` è un SecretStr oppure None
-# Criterio di accettazione: `uv run pytest tests/test_cli.py` tutto verde.
-# ---------------------------------------------------------------------------
 @app.command()
 def info() -> None:
-    """Print project and configuration info."""
+    """Print project and configuration info (the API key is never printed)."""
     from lolwiki.config import PROJECT_ROOT
     settings = get_settings()
     typer.echo(f"Project root: {PROJECT_ROOT}")
